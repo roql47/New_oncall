@@ -1,0 +1,279 @@
+/**
+ * 마크다운 텍스트를 평문으로 변환하는 유틸리티
+ */
+
+const MD_PATTERNS = {
+    CODE_BLOCK: /^([ \t]*)```([^\n]*)\n([\s\S]*?)```[ \t]*(?=\r?\n|$)/gm,
+    INLINE_CODE: /`([^`]+)`/g,
+    WRAPPED_CODE_BLOCK: /^([ \t]*)(`{4,})\n([\s\S]*?)\n\2[ \t]*(?=\r?\n|$)/gm,
+    BOLD_ITALIC: /(\*\*\*|___)(.*?)\1/g,
+    BOLD: /(\*\*|__)(.*?)\1/g,
+    ITALIC: /(\*|_)(.*?)\1/g,
+    STRIKETHROUGH: /~~(.*?)~~/g,
+    IMAGE: /(!?)\[([^\]]+)\]\(([^)]+)\)/g,
+    HORIZONTAL_LINE: /^[ \t]{0,3}([-*_])[ \t]*\1[ \t]*\1(?:[ \t]*\1)*[ \t]*$/gm,
+    HEADING: /^(#+)\s+(.*)/gm,
+    CHECKBOX: /^([ \t]*)([-*])\s+\[([ xX])\]\s+(.*)/gm,
+    LIST: /^([ \t]*)([-*])\s+(.*)/gm,
+    BLOCKQUOTE: /^((?:>\s*)+)(.*)/gm,
+    URL: /(?:https?:\/\/)[^\s\[\]()]*/g,
+    TABLE: /(^\|.*\|[ \t]*\n)(^\|[ \t]*[-:| \t]+[ \t]*\n)((?:^\|.*\|[ \t]*\n?)+)/gm
+};
+
+const INDEX_CHAR = "ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ０１２３４５６７８９가각갂갃간갅갆갇갈갉갊갋갌갍갎갏감갑값갓갔강갖갗갘같갚갛개객갞갟갠갡갢갣갤갥갦갧갨갩갪갫갬갭갮갯갰갱갲갳갴갵갶갷갸갹갺갻갼갽갾갿걀걁걂걃걄걅걆걇걈걉걊걋걌걍걎걏걐걑걒걓걔걕걖걗걘걙걚걛걜걝걞걟걠걡걢걣걤걥걦걧걨걩걪걫걬걭걮걯거걱걲걳건걵걶걷걸걹걺걻걼걽걾걿검겁겂것겄겅겆겇겈겉겊겋게겍겎겏겐겑겒겓겔겕겖겗겘겙겚겛겜겝겞겟겠겡겢겣겤겥겦겧겨격겪겫견겭겮겯결겱겲겳겴겵겶겷겸겹겺겻겼경겾겿곀곁곂곃계곅곆곇곈곉곊곋곌곍곎곏곐곑곒곓곔곕곖곗곘곙곚곛곜곝곞곟고곡곢곣곤곥곦곧골곩곪곫곬곭곮곯곰곱곲곳곴공곶곷곸곹곺곻과곽곾곿관괁괂괃괄괅괆괇괈괉괊괋괌괍괎괏괐광괒괓괔괕괖괗괘괙괚괛괜괝괞괟괠괡괢괣괤괥괦괧괨괩괪괫괬괭괮괯괰괱괲괳괴괵괶괷괸괹괺괻괼괽괾괿굀굁굂굃굄굅굆굇굈굉굊굋굌굍굎굏교굑굒굓굔굕굖굗굘굙굚굛굜굝굞굟굠굡굢굣굤굥굦굧굨굩굪굫구국굮굯군굱굲굳굴굵굶굷굸굹굺굻굼굽굾굿궀궁궂궃궄궅궆궇궈궉궊궋권궍궎궏궐궑궒궓궔궕궖궗궘궙궚궛궜궝궞궟궠궡궢궣궤궥궦궧궨궩궪궫궬궭궮궯궰궱궲궳궴궵궶궷궸궹궺궻궼궽궾궿귀귁귂귃귄귅귆귇귈귉귊귋귌귍귎귏귐귑귒귓귔귕귖귗귘귙귚귛규귝귞귟균귡귢귣귤귥귦귧귨귩귪귫귬귭귮귯귰귱귲귳귴귵귶귷그극귺귻근귽귾귿글긁긂긃긄긅긆긇금급긊긋긌긍긎긏긐긑긒긓긔긕긖긗긘긙긚긛긜긝긞긟긠긡긢긣긤긥긦긧긨긩긪긫긬긭긮긯기긱긲긳긴긵긶긷길긹긺긻긼긽긾긿김깁깂깃깄깅깆깇깈깉깊깋";
+const CHAR_TO_INDEX = new Map<string, number>();
+for (let i = 0; i < INDEX_CHAR.length; i++) CHAR_TO_INDEX.set(INDEX_CHAR[i], i);
+
+const TOKEN_START = "乜𪚥";
+const TOKEN_END = "𪚥乜";
+const TOKEN_URL = "有斡恚累";
+const TOKEN_CODE = "高頭不歷";
+const TOKEN_INLINE = "引羅引";
+const ALL_TOKENS_REGEX = new RegExp(
+    `${TOKEN_START}(${TOKEN_URL}|${TOKEN_CODE}|${TOKEN_INLINE})(.)?${TOKEN_END}`,
+    "g"
+);
+
+// 허용 특수문자
+const ALLOWED_CHARS_PATTERN = (() => {
+    const chars = [
+        "+", "-", "*", "/", "=", "<", ">", "%", "^", "±", "×", "÷", "°",
+        "!", "?", ".", ",", ":", ";", "'", '"', "`",
+        "(", ")", "[", "]", "{", "}",
+        "@", "#", "$", "&", "|", "\\", "_", "~", "§", "©", "®", "™", "€", "£", "¥", "¢",
+        "！", "？", "．", "，", "：", "；", "＇", "＂", "−",
+        "（", "）", "［", "］", "｛", "｝", "〈", "〉", "《", "》", "「", "」", "『", "』",
+        "＠", "＃", "＄", "％", "＆", "＊", "＋", "－", "＝", "＼", "｜", "～", "＿",
+        "※", "★", "☆", "♪", "♡", "♢", "♦", "♧", "♠"
+    ];
+    const escaped = chars.map(c => c.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('');
+    const common = escaped + '\\u2600-\\u27BF\\u2B00-\\u2BFF' + ']' +
+                   '|[\\uD83C-\\uDBFF][\\uDC00-\\uDFFF]' +
+                   '|\\uFE0F|\\uFE0E|\\u200D|\\u20E3';
+    
+    return {
+        withNumber: new RegExp(`^(?:[0-9a-zA-Z\\s${common})*$`),
+        withoutNumber: new RegExp(`^(?:[a-zA-Z\\s${common})*$`)
+    };
+})();
+
+
+/* ============================= 헬퍼 함수 =============================== */
+
+/** 텍스트가 모두 변환 가능한 문자인지 확인 */
+function _isAllConvertible(text: string, includeNumbers: boolean): boolean {
+    return includeNumbers 
+        ? ALLOWED_CHARS_PATTERN.withNumber.test(text)
+        : ALLOWED_CHARS_PATTERN.withoutNumber.test(text);
+}
+
+/** 볼드체 특수문자 변환 */
+function _convertToBoldSpecial(text: string): string {
+    return text.replace(/[0-9a-zA-Z]/g, char => {
+        const code = char.charCodeAt(0);
+        if (code >= 48 && code <= 57) return String.fromCodePoint(0x1D7EC + (code - 48));
+        if (code >= 65 && code <= 90) return String.fromCodePoint(0x1D5D4 + (code - 65));
+        if (code >= 97 && code <= 122) return String.fromCodePoint(0x1D5EE + (code - 97));
+        return char;
+    });
+}
+
+/** 이탤릭체 특수문자 변환 */
+function _convertToItalicSpecial(text: string): string {
+    return text.replace(/[a-zA-Z]/g, char => {
+        const code = char.charCodeAt(0);
+        if (code >= 65 && code <= 90) return String.fromCodePoint(0x1D608 + (code - 65));
+        if (code >= 97 && code <= 122) return String.fromCodePoint(0x1D622 + (code - 97));
+        return char;
+    });
+}
+
+/** 볼드+이탤릭체 특수문자 변환 */
+function _convertToBoldItalicSpecial(text: string): string {
+    return text.replace(/[0-9a-zA-Z]/g, char => {
+        const code = char.charCodeAt(0);
+        if (code >= 48 && code <= 57) return String.fromCodePoint(0x1D7EC + (code - 48));
+        if (code >= 65 && code <= 90) return String.fromCodePoint(0x1D63C + (code - 65));
+        if (code >= 97 && code <= 122) return String.fromCodePoint(0x1D656 + (code - 97));
+        return char;
+    });
+}
+
+/** 마크다운 테이블을 목록 형식으로 변환 */
+function _processTable(_match: string, headerRow: string, _separatorRow: string, dataRows: string): string {
+    const _parseRow = (row: string): string[] => {
+        const cells = row.split("|");
+        if (cells.length && cells[0].trim() === "") cells.shift();
+        if (cells.length && cells[cells.length - 1].trim() === "") cells.pop();
+        return cells.map(c => c.trim());
+    };
+    
+    const headers = _parseRow(headerRow);
+    const rows = dataRows.split("\n")
+        .filter(line => line.trim() !== "")
+        .map(_parseRow);
+    
+    // 첫 열 채우기
+    for (let n = 1; n < rows.length; n++) {
+        if (!rows[n][0]) rows[n][0] = rows[n - 1][0];
+    }
+    
+    const tableResult: string[] = [];
+    const divider = "-------------------------\n";
+    
+    for (let colIndex = 0; colIndex < headers.length; colIndex++) {
+        tableResult.push(`【${headers[colIndex]}】\n`);
+        const isGenre = (headers[colIndex] === "장르");
+        let itemCounter = 0;
+        
+        for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+            const cellValue = rows[rowIndex][colIndex] || "";
+            if (isGenre) {
+                if (rowIndex === 0 || cellValue !== rows[rowIndex - 1][colIndex]) {
+                    tableResult.push(`    《${rowIndex + 1}》 ${cellValue}\n`);
+                }
+            } else {
+                itemCounter++;
+                tableResult.push(`    《${itemCounter}》 ${cellValue}\n`);
+            }
+        }
+        tableResult.push(divider);
+    }
+    return tableResult.join("");
+}
+
+/** 취소선 처리 */
+function _processStrikethrough(_: string, text: string): string {
+    return text.split('').map(c => c + '\u0336').join('');
+}
+
+// 토큰 생성 헬퍼
+const _makeToken = (type: string, index: number): string => 
+    `${TOKEN_START}${type}${INDEX_CHAR[index]}${TOKEN_END}`;
+
+
+/**
+ * 마크다운 텍스트를 일반 텍스트로 변환
+ * @param markdown 마크다운 텍스트
+ * @returns 일반 텍스트
+ */
+export function mdToText(markdown: string): string {
+    const codeBlocks: { lang: string; code: string }[] = [];
+    const inlineCodes: string[] = [];
+    const protectedUrls: string[] = [];
+
+    let result = markdown;
+
+    // URL 보호
+    result = result.replace(MD_PATTERNS.URL, url => {
+        const token = _makeToken(TOKEN_URL, protectedUrls.length);
+        protectedUrls.push(url);
+        return token;
+    });
+
+    // 마크다운 변환 로직
+    result = result
+        .replace(MD_PATTERNS.WRAPPED_CODE_BLOCK, (match, indent, fence, inner) => {
+            const m = inner.match(/^```([^\n]*)\n([\s\S]*?)\n```$/);
+            const lang = m ? (m[1] || "") : "";
+            const code = m ? `\`\`\`\n${m[2].trim()}\n\`\`\`` : inner;
+            
+            const token = _makeToken(TOKEN_CODE, codeBlocks.length);
+            codeBlocks.push({ lang: lang.trim() || "Code", code });
+            return (indent || "") + token;
+        })
+        .replace(MD_PATTERNS.CODE_BLOCK, (match, indent, lang, code) => {
+            const token = _makeToken(TOKEN_CODE, codeBlocks.length);
+            codeBlocks.push({ lang: (lang || "").trim() || "Code", code: (code || "").trim() });
+            return (indent || "") + token;
+        })
+        .replace(/`([^\n`]+)`/g, (match, code) => {
+            if (code.includes("\n")) return match;
+            const token = _makeToken(TOKEN_INLINE, inlineCodes.length);
+            inlineCodes.push(code);
+            return token;
+        })
+        .replace(MD_PATTERNS.HORIZONTAL_LINE, "━".repeat(20))
+        .replace(MD_PATTERNS.HEADING, (match, hashes, content) => {
+            const level = hashes.length;
+            const indent = " ".repeat(Math.max(0, 8 - level * 2));
+            let pureContent = content.trim();
+            const start = pureContent.charAt(0), end = pureContent.charAt(pureContent.length - 1);
+            
+            if ((start === "❪" && end === "❫") || (start === "❮" && end === "❯") || (start === '❬' && end === '❭')) {
+                pureContent = pureContent.substring(1, pureContent.length - 1);
+                return `\n${indent}❰${pureContent}❱\n`;
+            }
+            return `\n${indent}【${content}】\n`;
+        })
+        .replace(MD_PATTERNS.CHECKBOX, (match, spaces, marker, checkState, content) => {
+            const level = (spaces.length >> 1);
+            const checkbox = (checkState.trim().toLowerCase() === 'x') ? '✔' : '✖';
+            return " ".repeat(level * 2) + checkbox + " " + content;
+        })
+        .replace(MD_PATTERNS.LIST, (match, spaces, marker, content) => {
+            const level = (spaces.length >> 1);
+            const markers = ["⦁", "￮", "▸", "▹"];
+            const bullet = markers[Math.min(level, 3)];
+            return " ".repeat(level * 2) + bullet + " " + content;
+        })
+        .replace(MD_PATTERNS.BLOCKQUOTE, (match, quotes, content) => {
+            const level = (quotes.match(/>/g) || []).length;
+            return " ".repeat(level * 2) + "‖ ".repeat(level) + content;
+        })
+        .replace(MD_PATTERNS.BOLD_ITALIC, (match, delimiter, content) => {
+            const converted = _convertToBoldItalicSpecial(content);
+            return _isAllConvertible(content, true) ? converted : `❮${converted}❯`;
+        })
+        .replace(MD_PATTERNS.BOLD, (match, delimiter, content) => {
+            const converted = _convertToBoldSpecial(content);
+            return _isAllConvertible(content, true) ? converted : `❪${converted}❫`;
+        })
+        .replace(MD_PATTERNS.ITALIC, (match, delimiter, content) => {
+            const converted = _convertToItalicSpecial(content);
+            return _isAllConvertible(content, false) ? converted : `❬${converted}❭`;
+        })
+        .replace(MD_PATTERNS.STRIKETHROUGH, _processStrikethrough)
+        .replace(MD_PATTERNS.TABLE, _processTable);
+
+    // 토큰 복원
+    result = result.replace(ALL_TOKENS_REGEX, (match, type, idxChar) => {
+        const index = CHAR_TO_INDEX.get(idxChar);
+        if (index === undefined) return match;
+    
+        if (type === TOKEN_INLINE) {
+            return `⦗ ${inlineCodes[index]} ⦘`;
+        }
+        if (type === TOKEN_CODE) {
+            const obj = codeBlocks[index];
+            const border = "━".repeat(5);
+            const lang = obj.lang;
+    
+            // 코드블록 내부에 남아있는 (URL/인라인) 토큰 복원
+            const innerCode = obj.code.replace(ALL_TOKENS_REGEX, (m2: string, t2: string, idxChar2: string) => {
+                const idx2 = CHAR_TO_INDEX.get(idxChar2);
+                if (idx2 === undefined) return m2;
+    
+                if (t2 === TOKEN_INLINE) {
+                    return `⦗ ${inlineCodes[idx2]} ⦘`;
+                }
+                if (t2 === TOKEN_URL) {
+                    return protectedUrls[idx2];
+                }
+                return m2;
+            });
+    
+            return `\n┏${border} ${lang} ${border}┓\n${innerCode}\n┗${"━".repeat(10 + Math.ceil(lang.length / 2))}┛\n`;
+        }
+        if (type === TOKEN_URL) {
+            return protectedUrls[index];
+        }
+        return match;
+    });
+
+    return result;
+}
+
+export default mdToText;
+
+
